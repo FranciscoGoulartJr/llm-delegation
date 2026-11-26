@@ -234,6 +234,25 @@ existentes** (não cria nem edita com IA) e exige plano Business. Para construir
    Peça o OK do usuário antes de publicar ou de mexer no banco.
 5. O `doctor.mjs` mostra se o conector está configurado no Claude Code.
 
+### 4.9 Modo todos (várias IAs ao mesmo tempo)
+
+```bash
+node scripts/delegate.mjs todos "pergunta"
+node scripts/delegate.mjs todos --provedores codex,gemini --timeout-each 120 "pergunta"
+node scripts/delegate.mjs todos --dry-run "pergunta"     # mostra quem seria consultado, sem chamar
+```
+
+- A mesma pergunta vai **em paralelo** a cada provedor, cada um com os seus padrões seguros (Codex em somente
+  leitura, Gemini em modo plan, pasta temporária vazia). A guarda de credenciais roda **antes** de qualquer envio.
+- Padrão: Codex, Gemini, Perplexity e Mistral. A Manus entra só se listada em `--provedores` (tempo padrão
+  de 660 s para ela, 180 s para os demais).
+- Um provedor que falha ou estoura o tempo **não trava** os outros; a saída mostra o motivo de cada falha.
+  No tempo esgotado, o processo do provedor é encerrado inteiro (no Windows, com `taskkill /T`).
+- No modo todos não valem `--`, `--model` nem `--workdir`: cada provedor usa o seu padrão.
+- Saída: um bloco por provedor (`===== codex | ok | 12.3s =====`) e um resumo. Com `--json`, uma lista
+  estruturada. Código de saída `0` se ao menos um respondeu, `1` se todos falharam.
+- **Custo:** cada provedor consultado cobra a sua parte. Use para decisões que valem a comparação.
+
 ## 5. Padrões de delegação
 
 - **Somente leitura por padrão:** Codex com `-s read-only`; Gemini com `--approval-mode plan`.
@@ -279,6 +298,9 @@ existentes** (não cria nem edita com IA) e exige plano Business. Para construir
 | Remoção da pasta temporária ao final | OK |
 | Manus: `--dry-run`, `--check`, validação de opções, repasse pelo `delegate.mjs` | OK |
 | Manus real via `delegate.mjs` (plano Free, `lite`, pergunta curta) | OK: resposta em menos de 1 minuto, 1 crédito; `--credits` e `--task <id>` também OK |
+| Modo todos: paralelo, falha isolada, tempo esgotado encerrando a árvore de processos, guarda de credenciais | OK (com provedores simulados) |
+| Modo todos real no Windows: Gemini + Manus | OK: as duas responderam em paralelo (7 s e 14 s) |
+| Modo todos real no Windows: Codex + Gemini | Gemini OK; o Codex falhou por **limite de uso** da assinatura e a falha apareceu isolada, sem travar o Gemini |
 | Lovable: `claude mcp add ... --scope user` pelo caminho completo do executável | OK: conector adicionado; `doctor.mjs` mostra "configurado". Login OAuth no primeiro uso, ainda não exercitado |
 
 ## 8. Limitações conhecidas

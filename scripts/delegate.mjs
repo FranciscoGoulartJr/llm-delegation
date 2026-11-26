@@ -6,6 +6,8 @@
 //   perplexity  -> pergunta com busca na web e fontes (scripts/perplexity-ask.mjs)
 //   mistral     -> pergunta de texto à API da Mistral (scripts/mistral-ask.mjs)
 //   manus       -> tarefa para o agente autônomo da Manus, assíncrona (scripts/manus-ask.mjs)
+//   todos       -> a MESMA pergunta a vários provedores em paralelo, para comparar as respostas
+//                  (padrão: codex, gemini, perplexity, mistral; a Manus só entra se for pedida)
 //
 // O texto da tarefa NUNCA vai na linha de comando de codex/gemini: vai pela entrada padrão (stdin),
 // o que evita problemas de aspas e de injeção de comandos.
@@ -16,12 +18,14 @@
 //   node delegate.mjs <provedor> --dry-run "tarefa"     (mostra o que seria executado)
 //   node delegate.mjs <provedor> --model <id> "tarefa"
 //   echo "tarefa longa" | node delegate.mjs codex
+//   node delegate.mjs todos "pergunta"                (codex, gemini, perplexity e mistral juntos)
+//   node delegate.mjs todos --provedores codex,gemini "pergunta"
 //   node delegate.mjs perplexity -- --effort fast --key-file "C:\caminho\chave.key" "pergunta"
 //     (tudo depois de "--" é repassado ao script/CLI do provedor)
 //
 // Códigos de saída: 0 ok | 2 uso incorreto ou bloqueio de segurança | demais: os do provedor
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -30,6 +34,7 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const isWin = process.platform === "win32";
 const PROVEDORES = ["codex", "gemini", "perplexity", "mistral", "manus"];
+const TODOS_PADRAO = ["codex", "gemini", "perplexity", "mistral"];
 const SCRIPTS = { perplexity: "perplexity-ask.mjs", mistral: "mistral-ask.mjs", manus: "manus-ask.mjs" };
 const GEMINI_MODELO_PADRAO = "gemini-3.5-flash-lite";
 const MODELO_VALIDO = /^[\w./:-]+$/; // evita caracteres especiais que o shell interpretaria
@@ -47,6 +52,10 @@ const PARECE_SEGREDO = [
 function usage() {
   return [
     `Uso: node delegate.mjs <${PROVEDORES.join("|")}> [--dry-run] [--model <id>] [--workdir <pasta>] [-- args do provedor] "tarefa"`,
+    "     node delegate.mjs todos [--provedores codex,gemini,...] [--timeout-each <seg>] [--json] [--dry-run] \"pergunta\"",
+    "",
+    `Modo todos: envia a mesma pergunta a vários provedores em paralelo (padrão: ${TODOS_PADRAO.join(", ")}).`,
+    "Cada um tem seu tempo limite; uma falha não trava os outros. A Manus só entra se for listada.",
     "",
     "Padrões seguros: Codex em somente leitura; Gemini em modo plan; prompts com cara de",
     "credencial são recusados. Texto de tarefa vai por stdin, não pela linha de comando.",
@@ -76,11 +85,14 @@ if (!provedor || provedor === "-h" || provedor === "--help") {
   console.log(usage());
   process.exit(provedor ? 0 : 2);
 }
-if (!PROVEDORES.includes(provedor)) fail(`Provedor desconhecido: ${provedor}\n\n${usage()}`);
+if (!PROVEDORES.includes(provedor) && provedor !== "todos") fail(`Provedor desconhecido: ${provedor}\n\n${usage()}`);
 
 let dryRun = false;
 let model = "";
 let workdirArg = "";
+let listaTodos = "";
+let timeoutEach = 0;
+let saidaJson = false;
 const extra = [];
 const words = [];
 let passthrough = false;
@@ -93,6 +105,16 @@ for (let i = 0; i < argv.length; i++) {
     model = argv[++i] ?? fail("--model precisa de um valor.");
     continue;
   }
+  if (provedor === "todos" && a === "--provedores") {
+    listaTodos = argv[++i] ?? fail("--provedores precisa de uma lista (ex.: codex,gemini).");
+    continue;
+  }
+  if (provedor === "todos" && a === "--timeout-each") {
+    timeoutEach = Number.parseInt(argv[++i] ?? "", 10);
+    if (!Number.isInteger(timeoutEach) || timeoutEach < 10) fail("--timeout-each precisa ser um número de segundos (10 ou mais).");
+    continue;
+  }
+  if (provedor === "todos" && a === "--json") { saidaJson = true; continue; }
   if (a === "--workdir") {
     workdirArg = argv[++i] ?? fail("--workdir precisa de um valor.");
     continue;
@@ -102,7 +124,7 @@ for (let i = 0; i < argv.length; i++) {
 if (model && !MODELO_VALIDO.test(model)) fail("Nome de modelo com caracteres não permitidos.");
 
 // Para perplexity/mistral/manus, a pergunta pode vir no fim dos argumentos repassados; senão, das palavras.
-const prompt = (words.join(" ").trim() || (provedor === "codex" || provedor === "gemini" ? readStdin() : "")).trim();
+const prompt = (words.join(" ").trim() || (provedor === "codex" || provedor === "gemini" || provedor === "todos" ? readStdin() : "")).trim();
 const temPromptNosExtras = provedor in SCRIPTS && extra.length > 0;
 if (!prompt && !temPromptNosExtras) fail(`Faltou a tarefa.\n\n${usage()}`);
 
@@ -112,6 +134,86 @@ if (PARECE_SEGREDO.some((re) => re.test(alvo))) {
     "Bloqueado: o texto parece conter uma credencial (chave, token ou senha).\n" +
       "Nunca envie segredos a modelos de terceiros. Remova o trecho e tente de novo.",
   );
+}
+
+// --- modo todos: a mesma pergunta a vários provedores, em paralelo ---
+// Cada provedor roda como um processo filho deste mesmo script (com todos os padrões seguros de cada um).
+// Sem shell: os argumentos vão como lista. Um provedor que falha ou estoura o tempo não afeta os outros.
+if (provedor === "todos") {
+  if (extra.length || model || workdirArg) fail("No modo todos não use --, --model nem --workdir: cada provedor usa o seu padrão seguro.");
+  const lista = listaTodos ? listaTodos.split(",").map((p) => p.trim()).filter(Boolean) : TODOS_PADRAO;
+  const invalidos = lista.filter((p) => !PROVEDORES.includes(p));
+  if (invalidos.length) fail(`Provedor desconhecido em --provedores: ${invalidos.join(", ")}`);
+  const unicos = [...new Set(lista)];
+  if (unicos.length < 2) fail("O modo todos precisa de pelo menos dois provedores.");
+  // A Manus é um agente que leva minutos: ganha mais tempo, e o script dela também recebe o limite.
+  const limite = (p) => (timeoutEach || (p === "manus" ? 660 : 180)) * 1000;
+
+  if (dryRun) {
+    console.log(JSON.stringify({
+      modo: "todos",
+      provedores: unicos.map((p) => ({ provedor: p, tempoLimite: `${limite(p) / 1000}s` })),
+      tamanhoDaTarefa: prompt.length,
+      execucao: "em paralelo; cada provedor com seus padrões seguros",
+    }, null, 2));
+    process.exit(0);
+  }
+
+  const rodar = (p) => new Promise((resolve) => {
+    const inicio = Date.now();
+    const args = [fileURLToPath(import.meta.url), p];
+    if (p === "manus") args.push("--", "--timeout", String(Math.max(10, Math.floor(limite(p) / 1000) - 30)), prompt);
+    else args.push(prompt);
+    // Fora do Windows, o filho abre um grupo de processos próprio, para podermos encerrar a árvore toda.
+    const filho = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: !isWin });
+    let out = "";
+    let err = "";
+    let estourou = false;
+    filho.stdout.on("data", (d) => { out += d; });
+    filho.stderr.on("data", (d) => { err += d; });
+    // No Windows, matar só o node filho deixaria o codex/gemini órfão: encerra a árvore inteira.
+    const matar = () => {
+      if (isWin) spawnSync("taskkill", ["/pid", String(filho.pid), "/T", "/F"], { stdio: "ignore" });
+      else {
+        try { process.kill(-filho.pid, "SIGKILL"); } catch { filho.kill("SIGKILL"); }
+      }
+    };
+    let terminou = false;
+    const timer = setTimeout(() => { estourou = true; matar(); fim("tempo esgotado"); }, limite(p));
+    function fim(codigo, erro) {
+      if (terminou) return;
+      terminou = true;
+      clearTimeout(timer);
+      const segundos = Math.round((Date.now() - inicio) / 100) / 10;
+      const ok = !estourou && codigo === 0 && out.trim().length > 0;
+      resolve({
+        provedor: p,
+        ok,
+        segundos,
+        codigo: estourou ? "tempo esgotado" : codigo,
+        resposta: out.trim(),
+        erro: ok ? "" : (erro || err.trim().split(/\r?\n/).slice(-6).join("\n") || "(sem detalhes)"),
+      });
+    }
+    filho.on("error", (e) => fim(1, e.message));
+    filho.on("close", (c) => fim(c ?? 1));
+  });
+
+  console.error(`[todos] consultando em paralelo: ${unicos.join(", ")}`);
+  const resultados = await Promise.all(unicos.map(rodar));
+  const okCount = resultados.filter((r) => r.ok).length;
+
+  if (saidaJson) {
+    console.log(JSON.stringify({ pergunta: prompt, resultados }, null, 2));
+  } else {
+    for (const r of resultados) {
+      console.log(`\n===== ${r.provedor} | ${r.ok ? "ok" : "falhou"} | ${r.segundos}s =====`);
+      console.log(r.ok ? r.resposta : `Falha (${r.codigo}):\n${r.erro}`);
+    }
+    console.log(`\n===== resumo: ${okCount} de ${resultados.length} responderam =====`);
+    console.log("Compare as respostas: pontos de acordo, divergências, qual está mais bem fundamentada e qual IA foi a melhor para este caso.");
+  }
+  process.exit(okCount > 0 ? 0 : 1);
 }
 
 // --- pasta de trabalho dos CLIs (codex/gemini) ---

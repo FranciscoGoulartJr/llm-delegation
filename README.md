@@ -30,8 +30,14 @@ são muito bem-vindas (veja o [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 **Como o Claude escolhe:** o `SKILL.md` descreve quando delegar e qual provedor serve para cada caso, e o
 Claude Code decide a partir do seu pedido (não há um roteador fixo no código). Para ter **mais de uma
-visão**, peça explicitamente ("compare a opinião do Codex e do Gemini"): hoje as consultas são feitas uma
-a uma. Um modo que consulta vários provedores em paralelo e compara as respostas está nos próximos passos.
+visão**, use o **modo todos**: a mesma pergunta vai a vários provedores em paralelo e o Claude compara as
+respostas, mostra onde concordam e divergem e diz **qual IA foi a melhor para aquele caso**:
+
+```bash
+node scripts/delegate.mjs todos "Qual a melhor forma de versionar uma API REST?"
+```
+
+O Claude também usa esse modo sozinho em decisões importantes e revisões, ou quando você pede "várias opiniões".
 
 Também inclui um **diagnóstico** (`doctor.mjs`) que diz o que falta configurar, e um guia com os problemas
 reais que encontramos no caminho (login descontinuado, cotas, chaves que "não chegam", erros 402/429/503...).
