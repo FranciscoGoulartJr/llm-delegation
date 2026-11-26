@@ -18,15 +18,20 @@ são muito bem-vindas (veja o [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## O que ela faz
 
-| Provedor | Como | O que você ganha |
-|---|---|---|
-| OpenAI | Codex CLI | Segunda opinião e revisão, em **somente leitura** |
-| Google Gemini | Gemini CLI (chave de API) | Respostas rápidas e baratas |
-| Perplexity | API (Agent API) | Pesquisa na web com **fontes citadas** |
-| Mistral | API de chat | Tarefas de texto |
-| Manus | API v2 (agente autônomo) | Pesquisas longas, relatórios e tarefas de várias etapas |
-| Lovable | Conector MCP | Criar e alterar apps web (documentado no guia, fora dos scripts) |
-| ElevenLabs, HeyGen | Conectores MCP | Voz e vídeo (documentados no guia, fora dos scripts) |
+| Provedor | Como conecta | Melhor para | Custo / plano | Estado (nov/2026) |
+|---|---|---|---|---|
+| OpenAI | Codex CLI, **somente leitura** | Segunda opinião, revisão de código e de texto | Assinatura do ChatGPT | Testado |
+| Google Gemini | Gemini CLI + chave de API | Respostas rápidas e baratas | Gratuito, com cota baixa | Testado |
+| Perplexity | API (Agent API) | Pesquisa na web com **fontes citadas** | Por uso | Testado |
+| Mistral | API de chat | Tarefas de texto | Plano com acesso à API | Testado |
+| Manus | API v2 (agente autônomo) | Pesquisas longas, relatórios, tarefas de várias etapas | Créditos (Free: 300/dia no teste) | Testado (1 crédito numa pergunta curta) |
+| Lovable | Conector MCP oficial | Criar e alterar apps web | Créditos do Lovable | Conector instalado; login no primeiro uso |
+| ElevenLabs, HeyGen | Conectores MCP | Voz e vídeo | Créditos | Conectados, fora dos scripts |
+
+**Como o Claude escolhe:** o `SKILL.md` descreve quando delegar e qual provedor serve para cada caso, e o
+Claude Code decide a partir do seu pedido (não há um roteador fixo no código). Para ter **mais de uma
+visão**, peça explicitamente ("compare a opinião do Codex e do Gemini"): hoje as consultas são feitas uma
+a uma. Um modo que consulta vários provedores em paralelo e compara as respostas está nos próximos passos.
 
 Também inclui um **diagnóstico** (`doctor.mjs`) que diz o que falta configurar, e um guia com os problemas
 reais que encontramos no caminho (login descontinuado, cotas, chaves que "não chegam", erros 402/429/503...).

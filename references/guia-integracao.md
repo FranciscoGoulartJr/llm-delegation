@@ -28,7 +28,7 @@ em geral, viola os termos de uso. Os caminhos legítimos são:
 | Perplexity | Agent API | `node scripts/delegate.mjs perplexity "pergunta"` | Sim (cobrança por uso) | **Testado** |
 | Mistral | API de chat | `node scripts/delegate.mjs mistral "tarefa"` | Sim, e **plano com acesso à API** | **Testado** (com plano Pro) |
 | Manus | API v2 (agente autônomo, assíncrono) | `node scripts/delegate.mjs manus "tarefa"` | Sim (créditos por tarefa) | **Testado** (plano Free, perfil `lite`) |
-| Lovable | Conector MCP oficial | ferramenta MCP (`create_project`, `send_message`...) | Não (OAuth) | **Só documentado** |
+| Lovable | Conector MCP oficial | ferramenta MCP (`create_project`, `send_message`...) | Não (OAuth) | Conector **instalado**; uso real ainda não testado |
 | ElevenLabs | Conector MCP remoto | ferramenta MCP | Não (OAuth) | **Testado** (leitura e geração de áudio) |
 | HeyGen | Conector MCP | ferramenta MCP | Não (OAuth do conector) | Conector disponível; não detalhado aqui |
 | Mistral Vibe CLI | CLI de agente | `vibe -p "..."` | Sim | **Só documentado**, não testado |
@@ -191,6 +191,8 @@ tarefas de várias etapas; para uma segunda opinião rápida, Codex, Gemini ou M
 1. **Chave:** manus.im → Settings → Developers → *Create API Key*. A chave aparece **uma vez só** e pode ter
    validade (anote a data de vencimento). Salve num arquivo fora do repositório e aponte com
    `MANUS_API_KEY_FILE` ou `--key-file`. O app de desktop da Manus **não** serve para isso: não há CLI.
+   No Windows, para não precisar de `--key-file` em toda chamada, grave a variável **no seu terminal** e
+   reabra o app: `setx MANUS_API_KEY_FILE "C:\caminho\manus-API.key"`.
 2. **Diagnóstico sem gastar:** `node scripts/manus-ask.mjs --check` (sem rede) e
    `node scripts/manus-ask.mjs --credits` (consulta o saldo, não gasta créditos).
 3. **Delegar:** `node scripts/delegate.mjs manus "tarefa"`. O script cria a tarefa (`task.create`),
@@ -215,7 +217,14 @@ terminou (aguardando você ou tempo esgotado; retome com `--task <id>`).
 O Lovable cria e altera **aplicativos web** com IA. A API REST pública dele **só gerencia e publica projetos
 existentes** (não cria nem edita com IA) e exige plano Business. Para construir, use o **servidor MCP oficial**:
 
-1. `claude mcp add --transport http lovable "https://mcp.lovable.dev"` (ou o plugin oficial do Lovable).
+1. `claude mcp add --transport http --scope user lovable "https://mcp.lovable.dev"` (ou o plugin oficial do
+   Lovable). O `--scope user` deixa o conector disponível em todos os seus projetos.
+   **Armadilha real (Windows):** quem usa o Claude Code pelo app de desktop ou pelo instalador nativo pode
+   não ter o `claude` no PATH, e o PowerShell responde *"O termo 'claude' não é reconhecido"*. O executável
+   costuma estar em `%USERPROFILE%\.local\bin\claude.exe`. Rode com o caminho completo:
+   `& "$env:USERPROFILE\.local\bin\claude.exe" mcp add --transport http --scope user lovable "https://mcp.lovable.dev"`.
+   A saída esperada informa que o servidor HTTP foi adicionado à configuração do usuário. Alternativa sem
+   terminal: no app, Configurações → Conectores → Lovable.
 2. O login é por **OAuth no navegador** na primeira chamada; **não há chave de API**. Por isso o Lovable não
    entra no `delegate.mjs`: quem o chama é o próprio Claude Code, como ferramenta.
 3. Ferramentas principais: `create_project` (prompt inicial), `send_message` (conversa com o agente do projeto,
@@ -250,7 +259,8 @@ existentes** (não cria nem edita com IA) e exige plano Business. Para construir
 | 429 | Cota ou limite de uso | Respeitar `Retry-After`; trocar de modelo ou esperar |
 | Mistral 402 | Conta sem plano de API | Ativar um plano (decisão sua) |
 | Manus: saída 4 "aguardando" | A tarefa parou pedindo resposta ou confirmação | Abrir o link no app da Manus e decidir |
-| Manus: "sem créditos" | Créditos do mês acabaram | Esperar a renovação ou comprar créditos (decisão sua) |
+| Manus: "sem créditos" | Créditos do período acabaram | Esperar a renovação ou comprar créditos (decisão sua) |
+| "O termo 'claude' não é reconhecido" | O Claude Code do app/instalador nativo não está no PATH | Usar o caminho completo `%USERPROFILE%\.local\bin\claude.exe` |
 | 401 | Chave ausente, inválida ou revogada | Conferir no console |
 | "chave não está definida" logo após criá-la | App/terminal com ambiente antigo | Reabrir o app ou usar `--key-file` |
 | `npm` bloqueado por política de execução | `.ps1` desabilitado | Usar `npm.cmd`, `codex.cmd`, `gemini.cmd` |
@@ -269,6 +279,7 @@ existentes** (não cria nem edita com IA) e exige plano Business. Para construir
 | Remoção da pasta temporária ao final | OK |
 | Manus: `--dry-run`, `--check`, validação de opções, repasse pelo `delegate.mjs` | OK |
 | Manus real via `delegate.mjs` (plano Free, `lite`, pergunta curta) | OK: resposta em menos de 1 minuto, 1 crédito; `--credits` e `--task <id>` também OK |
+| Lovable: `claude mcp add ... --scope user` pelo caminho completo do executável | OK: conector adicionado; `doctor.mjs` mostra "configurado". Login OAuth no primeiro uso, ainda não exercitado |
 
 ## 8. Limitações conhecidas
 
