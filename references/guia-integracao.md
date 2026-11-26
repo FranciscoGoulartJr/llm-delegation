@@ -207,6 +207,7 @@ O servidor local antigo `elevenlabs-mcp` (via `uvx`) está **descontinuado** em 
 | 401 | Chave ausente, inválida ou revogada | Conferir no console |
 | "chave não está definida" logo após criá-la | App/terminal com ambiente antigo | Reabrir o app ou usar `--key-file` |
 | `npm` bloqueado por política de execução | `.ps1` desabilitado | Usar `npm.cmd`, `codex.cmd`, `gemini.cmd` |
+| Skill clonada aparece só com o título como descrição | Clone no Windows com `core.autocrlf=true` gerou quebras CRLF e o cabeçalho (frontmatter) não foi lido | O repositório já traz `.gitattributes` forçando LF; em clones antigos: `git config core.autocrlf false` e `git checkout-index -f -a` |
 
 ## 7. O que foi testado
 

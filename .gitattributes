@@ -1,0 +1,6 @@
+# Mantém quebras de linha LF em qualquer sistema.
+# No Windows, core.autocrlf=true converteria o SKILL.md para CRLF ao clonar, e o Claude Code
+# deixaria de ler o cabeçalho (frontmatter) da skill, mostrando só o título como descrição.
+* text=auto eol=lf
+*.mjs text eol=lf
+*.md text eol=lf
