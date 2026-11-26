@@ -1,0 +1,192 @@
+#!/usr/bin/env node
+// delegate.mjs
+// Ponto único para delegar uma tarefa a outro modelo, com padrões seguros:
+//   codex       -> OpenAI via Codex CLI, em modo SOMENTE LEITURA
+//   gemini      -> Google via Gemini CLI, em modo de planejamento (somente leitura)
+//   perplexity  -> pergunta com busca na web e fontes (scripts/perplexity-ask.mjs)
+//   mistral     -> pergunta de texto à API da Mistral (scripts/mistral-ask.mjs)
+//
+// O texto da tarefa NUNCA vai na linha de comando de codex/gemini: vai pela entrada padrão (stdin),
+// o que evita problemas de aspas e de injeção de comandos.
+// Antes de enviar, o script recusa prompts que pareçam conter uma credencial.
+//
+// Uso:
+//   node delegate.mjs <provedor> "tarefa"
+//   node delegate.mjs <provedor> --dry-run "tarefa"     (mostra o que seria executado)
+//   node delegate.mjs <provedor> --model <id> "tarefa"
+//   echo "tarefa longa" | node delegate.mjs codex
+//   node delegate.mjs perplexity -- --effort fast --key-file "C:\caminho\chave.key" "pergunta"
+//     (tudo depois de "--" é repassado ao script/CLI do provedor)
+//
+// Códigos de saída: 0 ok | 2 uso incorreto ou bloqueio de segurança | demais: os do provedor
+
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const isWin = process.platform === "win32";
+const PROVEDORES = ["codex", "gemini", "perplexity", "mistral"];
+const GEMINI_MODELO_PADRAO = "gemini-3.5-flash-lite";
+const MODELO_VALIDO = /^[\w./:-]+$/; // evita caracteres especiais que o shell interpretaria
+
+// Padrões comuns de credenciais. Não é um detector completo, é uma rede de segurança.
+const PARECE_SEGREDO = [
+  /\bsk-[A-Za-z0-9_-]{16,}/, // chaves estilo OpenAI/Anthropic
+  /\bAIza[0-9A-Za-z_-]{30,}/, // chaves Google
+  /\bpplx-[A-Za-z0-9]{16,}/, // chaves Perplexity
+  /\bBearer\s+[A-Za-z0-9._-]{20,}/i, // cabeçalhos de autorização
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/, // chaves privadas
+  /\b(api[_-]?key|secret|token|password|senha)\s*[:=]\s*['"]?[A-Za-z0-9._-]{16,}/i,
+];
+
+function usage() {
+  return [
+    `Uso: node delegate.mjs <${PROVEDORES.join("|")}> [--dry-run] [--model <id>] [--workdir <pasta>] [-- args do provedor] "tarefa"`,
+    "",
+    "Padrões seguros: Codex em somente leitura; Gemini em modo plan; prompts com cara de",
+    "credencial são recusados. Texto de tarefa vai por stdin, não pela linha de comando.",
+    "Codex e Gemini rodam numa pasta temporária vazia (não enxergam seu projeto);",
+    "use --workdir <pasta> para dar acesso a uma pasta específica.",
+  ].join("\n");
+}
+
+function fail(msg, code = 2) {
+  console.error(msg);
+  process.exit(code);
+}
+
+function readStdin() {
+  if (process.stdin.isTTY) return "";
+  try {
+    return readFileSync(0, "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
+// --- argumentos ---
+const argv = process.argv.slice(2);
+const provedor = argv.shift();
+if (!provedor || provedor === "-h" || provedor === "--help") {
+  console.log(usage());
+  process.exit(provedor ? 0 : 2);
+}
+if (!PROVEDORES.includes(provedor)) fail(`Provedor desconhecido: ${provedor}\n\n${usage()}`);
+
+let dryRun = false;
+let model = "";
+let workdirArg = "";
+const extra = [];
+const words = [];
+let passthrough = false;
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (passthrough) { extra.push(a); continue; }
+  if (a === "--") { passthrough = true; continue; }
+  if (a === "--dry-run") { dryRun = true; continue; }
+  if (a === "--model") {
+    model = argv[++i] ?? fail("--model precisa de um valor.");
+    continue;
+  }
+  if (a === "--workdir") {
+    workdirArg = argv[++i] ?? fail("--workdir precisa de um valor.");
+    continue;
+  }
+  words.push(a);
+}
+if (model && !MODELO_VALIDO.test(model)) fail("Nome de modelo com caracteres não permitidos.");
+
+// Para perplexity/mistral, a pergunta pode vir no fim dos argumentos repassados; senão, das palavras.
+const prompt = (words.join(" ").trim() || (provedor === "codex" || provedor === "gemini" ? readStdin() : "")).trim();
+const temPromptNosExtras = (provedor === "perplexity" || provedor === "mistral") && extra.length > 0;
+if (!prompt && !temPromptNosExtras) fail(`Faltou a tarefa.\n\n${usage()}`);
+
+const alvo = `${prompt}\n${extra.join(" ")}`;
+if (PARECE_SEGREDO.some((re) => re.test(alvo))) {
+  fail(
+    "Bloqueado: o texto parece conter uma credencial (chave, token ou senha).\n" +
+      "Nunca envie segredos a modelos de terceiros. Remova o trecho e tente de novo.",
+  );
+}
+
+// --- pasta de trabalho dos CLIs (codex/gemini) ---
+// Padrão: uma pasta temporária VAZIA. Assim o modelo delegado não enxerga os arquivos do seu projeto
+// e o --skip-trust do Gemini não tem configurações locais para carregar. Para dar acesso a uma pasta,
+// use --workdir <pasta> (no Gemini, nesse caso, a pasta precisa já ser confiável).
+const usaCli = provedor === "codex" || provedor === "gemini";
+const pastaTemporaria = usaCli && !workdirArg;
+let workdir = workdirArg || undefined;
+if (pastaTemporaria && !dryRun) workdir = mkdtempSync(join(tmpdir(), "llm-delegation-"));
+const limpar = () => {
+  if (pastaTemporaria && workdir) {
+    try { rmSync(workdir, { recursive: true, force: true }); } catch { /* sem problema */ }
+  }
+};
+
+// --- montagem do comando ---
+let cmd;
+let args;
+let input;
+let shell = false;
+
+if (provedor === "codex") {
+  cmd = "codex";
+  args = ["exec", "--skip-git-repo-check", "-s", "read-only", ...(model ? ["-m", model] : []), ...extra, "-"];
+  input = prompt; // "-" faz o Codex ler a tarefa do stdin
+  shell = isWin; // resolve codex.cmd no Windows
+} else if (provedor === "gemini") {
+  cmd = "gemini";
+  args = [
+    "-m", model || GEMINI_MODELO_PADRAO,
+    "--approval-mode", "plan",
+    ...(pastaTemporaria ? ["--skip-trust"] : []), // seguro: a pasta é vazia e criada por nós
+    ...extra,
+    "-p", "Responda a tarefa recebida na entrada.",
+  ];
+  input = prompt;
+  shell = isWin;
+} else {
+  const script = join(HERE, provedor === "perplexity" ? "perplexity-ask.mjs" : "mistral-ask.mjs");
+  cmd = process.execPath;
+  args = [script, ...(model ? ["--model", model] : []), ...extra, ...(prompt ? [prompt] : [])];
+}
+
+if (dryRun) {
+  const mostra = provedor === "perplexity" || provedor === "mistral" ? args.map((a) => (a === prompt ? "<tarefa>" : a)) : args;
+  console.log(JSON.stringify({
+    provedor,
+    comando: usaCli ? cmd : "node",
+    args: mostra,
+    tarefaPor: input !== undefined ? "stdin" : "argumento",
+    tamanhoDaTarefa: prompt.length,
+    pastaDeTrabalho: usaCli ? (workdirArg || "(pasta temporária vazia, criada na hora)") : "(não se aplica)",
+  }, null, 2));
+  process.exit(0);
+}
+
+// Execução. No Windows, codex/gemini são .cmd e precisam do shell; nesse caso montamos a linha de
+// comando nós mesmos e só aceitamos argumentos "seguros" (sem metacaracteres do shell).
+// Fora do Windows, não há shell: os argumentos vão como lista, sem interpretação.
+function quoteArg(a) {
+  if (/^[\w./:=@-]+$/.test(a)) return a; // sem espaços nem metacaracteres
+  if (/^[\w .,:;-]+$/.test(a)) return `"${a}"`; // frase simples (ex.: instrução fixa do Gemini)
+  limpar();
+  fail(`Argumento com caracteres não permitidos para execução via shell: ${a}`);
+}
+
+const opcoes = {
+  cwd: usaCli ? workdir : undefined,
+  input,
+  stdio: [input !== undefined ? "pipe" : "inherit", "inherit", "inherit"],
+  encoding: "utf8",
+  timeout: 15 * 60_000,
+};
+const r = shell
+  ? spawnSync([cmd, ...args.map(quoteArg)].join(" "), { ...opcoes, shell: true })
+  : spawnSync(cmd, args, opcoes);
+limpar();
+if (r.error) fail(`Não consegui executar ${cmd}: ${r.error.message}`, 1);
+process.exit(r.status ?? 1);

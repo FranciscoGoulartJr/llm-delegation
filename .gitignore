@@ -1,0 +1,13 @@
+# Segredos: nunca versionar
+.env
+.env.*
+*.key
+*.pem
+secrets/
+.secrets/
+
+# Dependências e lixo do sistema
+node_modules/
+*.log
+.DS_Store
+Thumbs.db

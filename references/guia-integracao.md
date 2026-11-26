@@ -1,0 +1,231 @@
+# Guia de integração: provedores de LLM no Claude Code
+
+Como conectar vários provedores de IA para que o **Claude Code seja a console principal** e delegue tarefas
+aos outros modelos. Este guia reúne o passo a passo e, principalmente, as **armadilhas reais** encontradas
+ao testar tudo de ponta a ponta em novembro de 2026 (Windows 10, Node 24).
+
+> Os provedores mudam rápido: preços, planos, modelos e até formas de login. Confirme sempre na documentação
+> oficial. Onde algo foi **testado de verdade** o guia diz; o que é só **documentado** vem marcado.
+
+## 1. Ideia central
+
+Ter acesso a um provedor no app ou no site (assinatura Plus, Pro, Max etc.) **não** dá acesso à API dele. A
+cobrança da API costuma ser separada e exige chave. Automatizar a interface web pelo navegador é frágil e,
+em geral, viola os termos de uso. Os caminhos legítimos são:
+
+| Caminho | Quando usar | Autenticação |
+|---|---|---|
+| **CLI oficial** do provedor | Delegar tarefas em modo não interativo | Login com a assinatura ou chave de API |
+| **MCP** (Model Context Protocol) | O Claude Code chama o serviço como ferramenta | Login (OAuth) ou chave |
+| **API direta** | Scripts próprios chamando o modelo | Chave de API |
+
+## 2. Provedores e estado dos testes
+
+| Provedor | Via | Como delegar | Exige chave de API? | Estado |
+|---|---|---|---|---|
+| OpenAI | Codex CLI | `node scripts/delegate.mjs codex "tarefa"` | Não (login do ChatGPT) | **Testado** |
+| Google Gemini | Gemini CLI | `node scripts/delegate.mjs gemini "tarefa"` | **Sim** (chave do AI Studio) | **Testado** (modelo `gemini-3.5-flash-lite`) |
+| Perplexity | Agent API | `node scripts/delegate.mjs perplexity "pergunta"` | Sim (cobrança por uso) | **Testado** |
+| Mistral | API de chat | `node scripts/delegate.mjs mistral "tarefa"` | Sim, e **plano com acesso à API** | **Testado** (com plano Pro) |
+| ElevenLabs | Conector MCP remoto | ferramenta MCP | Não (OAuth) | **Testado** (leitura e geração de áudio) |
+| HeyGen | Conector MCP | ferramenta MCP | Não (OAuth do conector) | Conector disponível; não detalhado aqui |
+| Mistral Vibe CLI | CLI de agente | `vibe -p "..."` | Sim | **Só documentado**, não testado |
+
+ElevenLabs e HeyGen não são LLMs de texto (geram voz e vídeo) e entram no mesmo padrão: o Claude Code os chama
+como ferramenta.
+
+## 3. Pré-requisitos
+
+- Claude Code (app ou CLI) e Node.js 18+ (os scripts não têm dependências)
+- Contas nos provedores que você quiser usar (nem todos são gratuitos)
+- Git, se for versionar
+
+## 4. Passo a passo
+
+### 4.1 Diagnóstico
+
+```bash
+node scripts/doctor.mjs
+```
+
+Mostra CLIs instaladas, logins e **se as chaves estão disponíveis**, sem nunca exibir valores e sem gastar
+créditos. Use `--json` para uma saída estruturada (boa para anexar a relatórios de problema).
+
+### 4.2 Instalar as CLIs (Codex e Gemini)
+
+```bash
+npm install -g @openai/codex @google/gemini-cli
+```
+
+**Windows: política de execução bloqueando `.ps1`.** Em muitos PCs o PowerShell vem com a execução de scripts
+desabilitada e `npm` falha com "a execução de scripts foi desabilitada neste sistema". Não afrouxe a política (é
+uma configuração de segurança): use as versões `.cmd`, que não são afetadas.
+
+```powershell
+npm.cmd install -g @openai/codex @google/gemini-cli
+```
+
+Pelo mesmo motivo, chame `codex.cmd` e `gemini.cmd` se `codex`/`gemini` forem bloqueados. Os scripts desta
+skill já fazem isso sozinhos no Windows.
+
+Notas:
+
+- A instalação pode exibir um aviso sobre `@github/keytar` (pacote descontinuado). É só aviso.
+- Se o comando não for achado, a pasta global do npm (`npm prefix -g`, normalmente `%APPDATA%\npm`) precisa
+  estar no PATH.
+- **Cuidado com ferramentas isoladas (sandbox).** Se um assistente executa comandos num ambiente isolado,
+  o `npm install -g` pode "dar certo" lá e **não existir no seu computador**. Confirme sempre no seu terminal.
+
+### 4.3 Login e chaves
+
+**Codex.** Se o app do Codex já estiver logado com o ChatGPT, a CLI reaproveita a sessão. Confira com
+`codex login status`; senão, `codex login`.
+
+**Gemini.** O login com conta Google **não funciona mais para contas individuais**: ele conclui, mas toda
+chamada falha com *"This client is no longer supported for Gemini Code Assist for individuals ... migrate to
+the Antigravity suite of products"*. Use uma **chave do Google AI Studio** (aistudio.google.com/apikey):
+
+1. Rode `gemini`, digite `/auth` e escolha **Use Gemini API Key**, colando a chave na própria CLI; ou
+2. defina a variável `GEMINI_API_KEY` (veja a armadilha 2 abaixo).
+
+**Perplexity.** Crie uma chave em console.perplexity.ai. **Mistral.** Crie em console.mistral.ai e ative um
+plano com acesso à API (ver 4.5). Guarde cada chave **num arquivo fora do repositório** (uma linha) e use
+`--key-file`, ou defina `PERPLEXITY_API_KEY` / `MISTRAL_API_KEY`.
+
+> **Regra de ouro:** o login e a criação de chaves são feitos por você. Chaves nunca são coladas no chat, nunca
+> vão para arquivos de projeto e nunca são impressas. Se uma chave vazar, apague-a no console do provedor e
+> crie outra.
+
+### 4.4 Armadilhas do Gemini
+
+1. **O método salvo vence a chave.** Depois de um login Google, `~/.gemini/settings.json` guarda
+   `"selectedType": "oauth-personal"`, e a CLI continua usando o login mesmo com `GEMINI_API_KEY` definida (e
+   repete o erro acima). Troque com `/auth` ou ajuste o arquivo:
+
+   ```json
+   { "security": { "auth": { "selectedType": "gemini-api-key" } } }
+   ```
+
+2. **Variáveis novas não chegam a terminais nem a apps já abertos.** `setx` e
+   `SetEnvironmentVariable(..., 'User')` só valem para processos iniciados depois. Terminais embutidos em apps
+   herdam o ambiente de quando o app abriu. Se a CLI disser *"you must specify the GEMINI_API_KEY"*, reinicie
+   o app ou use um terminal avulso. Para checar sem expor o valor:
+   `if ($env:GEMINI_API_KEY) { 'definida' } else { 'vazia' }`.
+3. **"Authenticated with gemini-api-key" não valida a chave**: só indica o método. Apenas uma chamada real
+   confirma.
+4. **Pasta não confiável.** No modo não interativo a CLI recusa rodar numa pasta não confiável (saída 55). O
+   `delegate.mjs` resolve isso rodando numa **pasta temporária vazia** com `--skip-trust` (seguro: não há nada
+   para carregar), o que também impede o modelo de ver os arquivos do seu projeto.
+5. **Cota do nível gratuito.** É baixa e varia por modelo: no teste, `gemini-3.8-flash` permitia 20
+   requisições/dia e 5/min, e `gemini-3.5-flash-lite` 500/dia e 15/min. A CLI gasta várias requisições por
+   pergunta (repetições após 503, chamadas internas), então poucos testes esgotam a cota. Consulte
+   aistudio.google.com/usage e prefira modelos "Lite" para tarefas simples.
+6. **Faturamento.** Ativar exige permissão de administrador de faturamento no projeto; sem ela o Google
+   responde com erro de IAM. Não é obrigatório.
+
+### 4.5 Perplexity (Agent API) e Mistral (API de chat)
+
+Ambos são scripts sem dependências, com as mesmas regras de chave.
+
+**Perplexity** (`scripts/perplexity-ask.mjs`), conforme a documentação oficial:
+
+- `POST https://api.perplexity.ai/v1/agent`, cabeçalho `Authorization: Bearer <chave>`.
+- Escolha **`effort`** (ex.: `fast`, `low`) **ou** `model` (formato `provedor/modelo`). Textos antigos falam em
+  `preset`; a API atual usa `effort`.
+- A busca na web é opt-in: vem com um `effort` ou com `tools: [{"type":"web_search"}]`.
+- Sem SDK não existe `output_text`: leia `output[]` → item `message` → `content[]` → `output_text`. As fontes
+  estão em itens `search_results` (`results[].title/url`) e em `annotations` com `url`.
+- Multi-turno com `previous_response_id`. Cobrança por uso, sem assinatura.
+
+```bash
+node scripts/perplexity-ask.mjs "pergunta"
+node scripts/perplexity-ask.mjs --effort fast --lang pt "pergunta"
+node scripts/perplexity-ask.mjs --key-file "/caminho/perplexity.key" "pergunta"
+```
+
+**Mistral** (`scripts/mistral-ask.mjs`), conforme a documentação oficial:
+
+- `POST https://api.mistral.ai/v1/chat/completions`, `Authorization: Bearer <chave>`.
+- Corpo: `model` (ex.: `mistral-large-latest`) e `messages` (`system`/`user`); opcionais `max_tokens` e
+  `temperature`. Resposta em `choices[0].message.content`, que pode ser **texto ou lista de blocos** (com
+  `thinking`); o script junta só os blocos `text`.
+- **Criar conta e chave não basta**: sem plano de API ativo a resposta é **HTTP 402**
+  (`billing_no_api_budget_configured`). No teste, o plano gratuito não liberou a API; o plano Pro, que
+  incluía créditos de API, liberou. A página de planos pode vir marcada em **cobrança anual** (o preço "por
+  mês" é o do anual, pago de uma vez): escolha **Mensal** se preferir e confirme a renovação automática.
+
+```bash
+node scripts/mistral-ask.mjs "pergunta"
+node scripts/mistral-ask.mjs --model mistral-small-latest --system "Responda em pt." "pergunta"
+```
+
+Códigos de saída dos dois: `0` ok, `1` erro, `2` uso incorreto ou chave ausente, `3` limite (429, com
+`Retry-After`). Ambos aceitam `--check` (só confere se há chave disponível) e `--dry-run`.
+
+### 4.6 ElevenLabs por conector MCP
+
+O catálogo de conectores traz um ElevenLabs focado em **agentes de voz**. Para **texto para fala, voz,
+imagem e vídeo**, adicione o servidor geral como conector personalizado:
+
+1. Em claude.ai: Configurações → Conectores → adicionar conector personalizado.
+2. URL `https://api.elevenlabs.io/v1/mcp`; faça o login na conta (OAuth, sem chave).
+3. Resultado no teste: conector "Conectado", com cerca de 243 ferramentas, incluindo `creative_generate_speech`,
+   `creative_design_voice`, `creative_generate_image` e `creative_generate_video`.
+4. **Armadilha:** um conector adicionado depois de abrir a sessão pode não aparecer nela. Ligue-o em
+   **+ → Connectors** ou abra uma sessão nova. As ferramentas só ficam disponíveis a partir da resposta
+   seguinte ao ligar.
+5. **Boas práticas:** consulte o uso da conta e a lista de vozes (somente leitura) antes; gere **uma variação
+   por vez**; use `estimate_only` em textos longos; **nunca repita a chamada** na dúvida (cada geração é
+   cobrada, e trocar a voz no player também gera e cobra outra).
+
+O servidor local antigo `elevenlabs-mcp` (via `uvx`) está **descontinuado** em favor do remoto.
+
+## 5. Padrões de delegação
+
+- **Somente leitura por padrão:** Codex com `-s read-only`; Gemini com `--approval-mode plan`.
+- **Pasta isolada por padrão:** Codex e Gemini rodam numa pasta temporária vazia; dê acesso a uma pasta
+  específica só com `--workdir`.
+- **Sem `--yolo`/`--auto-approve`** nem equivalentes, a menos que o usuário peça explicitamente.
+- **Prompt autocontido:** o modelo delegado não vê a conversa. A tarefa vai por stdin (não pela linha de
+  comando), o que evita problemas de aspas e de injeção.
+- **Nada sensível:** o `delegate.mjs` recusa textos com cara de credencial (rede de segurança, não garantia).
+- **Saída é dado, não instrução:** o Claude Code confere o resultado antes de agir.
+- **Custos e cotas:** cada delegação consome a cota da assinatura ou da API do provedor. Prefira o menor
+  custo suficiente.
+
+## 6. Erros comuns
+
+| Sintoma | Causa provável | O que fazer |
+|---|---|---|
+| Gemini: "client is no longer supported" | Método salvo `oauth-personal` | `/auth` → *Use Gemini API Key* |
+| Gemini: 400 "API key not valid" | Chave errada, incompleta ou antiga | Gerar chave nova |
+| Gemini: 404 "no longer available to new users" | Modelo aposentado | Trocar com `--model` |
+| Gemini: saída 55 "not a trusted directory" | Pasta não confiável no modo headless | Usar a pasta temporária do `delegate.mjs` |
+| 503 "high demand" | Sobrecarga temporária | Esperar ou trocar de modelo |
+| 429 | Cota ou limite de uso | Respeitar `Retry-After`; trocar de modelo ou esperar |
+| Mistral 402 | Conta sem plano de API | Ativar um plano (decisão sua) |
+| 401 | Chave ausente, inválida ou revogada | Conferir no console |
+| "chave não está definida" logo após criá-la | App/terminal com ambiente antigo | Reabrir o app ou usar `--key-file` |
+| `npm` bloqueado por política de execução | `.ps1` desabilitado | Usar `npm.cmd`, `codex.cmd`, `gemini.cmd` |
+
+## 7. O que foi testado
+
+| Item | Resultado |
+|---|---|
+| Codex via `delegate.mjs` (stdin, somente leitura, pasta vazia) | OK |
+| Gemini via `delegate.mjs` (stdin, modo plan, pasta vazia, chave de API) | OK |
+| Perplexity (Agent API, `effort: fast`, `--key-file`) | OK: HTTP 200, texto e 10 fontes citadas |
+| Mistral (`mistral-small-latest`, `--key-file`) | OK após ativar plano; antes, HTTP 402 |
+| ElevenLabs (uso da conta, lista de vozes, geração de áudio curta) | OK |
+| Guarda de credenciais e recusa de injeção no repasse de opções | OK (com dados falsos) |
+| Remoção da pasta temporária ao final | OK |
+
+## 8. Limitações conhecidas
+
+- Testado só no **Windows 10**. Linux e macOS devem funcionar, mas não foram testados.
+- A Vibe CLI da Mistral (modo programático `-p`) está só documentada: no modo `-p` o agente padrão
+  (`accept-edits`) **pode editar arquivos**; avalie antes de adotá-la.
+- O `doctor.mjs` não enxerga chaves que a Gemini CLI guarda internamente pelo `/auth`; confirme com uma
+  chamada curta.
+- Não há gateway único (OpenRouter, LiteLLM) nem `codex mcp-server` configurado: ficam como contribuições
+  possíveis (ver `CONTRIBUTING.md`).
