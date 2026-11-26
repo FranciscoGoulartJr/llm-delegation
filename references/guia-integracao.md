@@ -27,6 +27,8 @@ em geral, viola os termos de uso. Os caminhos legítimos são:
 | Google Gemini | Gemini CLI | `node scripts/delegate.mjs gemini "tarefa"` | **Sim** (chave do AI Studio) | **Testado** (modelo `gemini-3.5-flash-lite`) |
 | Perplexity | Agent API | `node scripts/delegate.mjs perplexity "pergunta"` | Sim (cobrança por uso) | **Testado** |
 | Mistral | API de chat | `node scripts/delegate.mjs mistral "tarefa"` | Sim, e **plano com acesso à API** | **Testado** (com plano Pro) |
+| Manus | API v2 (agente autônomo, assíncrono) | `node scripts/delegate.mjs manus "tarefa"` | Sim (créditos por tarefa) | **Testado** (plano Free, perfil `lite`) |
+| Lovable | Conector MCP oficial | ferramenta MCP (`create_project`, `send_message`...) | Não (OAuth) | **Só documentado** |
 | ElevenLabs | Conector MCP remoto | ferramenta MCP | Não (OAuth) | **Testado** (leitura e geração de áudio) |
 | HeyGen | Conector MCP | ferramenta MCP | Não (OAuth do conector) | Conector disponível; não detalhado aqui |
 | Mistral Vibe CLI | CLI de agente | `vibe -p "..."` | Sim | **Só documentado**, não testado |
@@ -180,6 +182,49 @@ imagem e vídeo**, adicione o servidor geral como conector personalizado:
 
 O servidor local antigo `elevenlabs-mcp` (via `uvx`) está **descontinuado** em favor do remoto.
 
+### 4.7 Manus (API v2, agente autônomo)
+
+A Manus **não é um modelo de pergunta e resposta**: é um agente que planeja, navega, executa código na nuvem
+dela e gera arquivos. Uma tarefa leva **minutos** e é **assíncrona**. Use para pesquisas longas, relatórios e
+tarefas de várias etapas; para uma segunda opinião rápida, Codex, Gemini ou Mistral são mais baratos.
+
+1. **Chave:** manus.im → Settings → Developers → *Create API Key*. A chave aparece **uma vez só** e pode ter
+   validade (anote a data de vencimento). Salve num arquivo fora do repositório e aponte com
+   `MANUS_API_KEY_FILE` ou `--key-file`. O app de desktop da Manus **não** serve para isso: não há CLI.
+2. **Diagnóstico sem gastar:** `node scripts/manus-ask.mjs --check` (sem rede) e
+   `node scripts/manus-ask.mjs --credits` (consulta o saldo, não gasta créditos).
+3. **Delegar:** `node scripts/delegate.mjs manus "tarefa"`. O script cria a tarefa (`task.create`),
+   consulta o estado (`task.detail`) a cada 10 s e, quando ela para, mostra a última resposta, os arquivos
+   gerados e os **créditos gastos** (`credit_usage`). Opções: `--profile` (padrão `lite`), `--timeout`
+   (padrão 600 s), `--no-wait`, `--task <id>` (retomar), `--all`, `--json`, `--locale pt-BR`.
+4. **Padrões seguros:** perfil `lite` (o mais barato), `interactive_mode: false`, tarefa **privada**. Se a
+   tarefa parar pedindo confirmação de uma ação (por exemplo, enviar um e-mail), o script **não confirma**:
+   sai com código `4` e mostra o link para você decidir no app.
+5. **Custos:** cobrança por créditos, "conforme a complexidade" da tarefa; a documentação não publica preço por
+   tarefa. No plano **Free** as tarefas rodam sempre em `lite`; no teste, a conta Free tinha 300 créditos com
+   renovação **diária**, e uma pergunta curta gastou **1 crédito**. Confira o saldo
+   com `--credits` antes e o gasto no fim de cada tarefa.
+6. **Limites da API:** `task.create` 10 por minuto; `task.detail` e `task.listMessages` 100 por minuto; texto de
+   até cerca de 5.000 tokens por pedido.
+
+Códigos de saída: `0` ok, `1` erro, `2` uso incorreto ou chave ausente, `3` limite (429), `4` a tarefa não
+terminou (aguardando você ou tempo esgotado; retome com `--task <id>`).
+
+### 4.8 Lovable por conector MCP
+
+O Lovable cria e altera **aplicativos web** com IA. A API REST pública dele **só gerencia e publica projetos
+existentes** (não cria nem edita com IA) e exige plano Business. Para construir, use o **servidor MCP oficial**:
+
+1. `claude mcp add --transport http lovable "https://mcp.lovable.dev"` (ou o plugin oficial do Lovable).
+2. O login é por **OAuth no navegador** na primeira chamada; **não há chave de API**. Por isso o Lovable não
+   entra no `delegate.mjs`: quem o chama é o próprio Claude Code, como ferramenta.
+3. Ferramentas principais: `create_project` (prompt inicial), `send_message` (conversa com o agente do projeto,
+   com `plan_mode`), `get_diff`, `list_files`, `read_file`, `deploy_project`.
+4. **Cuidados:** `create_project` e `send_message` **gastam créditos** do Lovable; `deploy_project` **publica na
+   internet** (público nos planos Free e Pro, salvo se restringir); `query_database` roda SQL com permissão total.
+   Peça o OK do usuário antes de publicar ou de mexer no banco.
+5. O `doctor.mjs` mostra se o conector está configurado no Claude Code.
+
 ## 5. Padrões de delegação
 
 - **Somente leitura por padrão:** Codex com `-s read-only`; Gemini com `--approval-mode plan`.
@@ -204,6 +249,8 @@ O servidor local antigo `elevenlabs-mcp` (via `uvx`) está **descontinuado** em 
 | 503 "high demand" | Sobrecarga temporária | Esperar ou trocar de modelo |
 | 429 | Cota ou limite de uso | Respeitar `Retry-After`; trocar de modelo ou esperar |
 | Mistral 402 | Conta sem plano de API | Ativar um plano (decisão sua) |
+| Manus: saída 4 "aguardando" | A tarefa parou pedindo resposta ou confirmação | Abrir o link no app da Manus e decidir |
+| Manus: "sem créditos" | Créditos do mês acabaram | Esperar a renovação ou comprar créditos (decisão sua) |
 | 401 | Chave ausente, inválida ou revogada | Conferir no console |
 | "chave não está definida" logo após criá-la | App/terminal com ambiente antigo | Reabrir o app ou usar `--key-file` |
 | `npm` bloqueado por política de execução | `.ps1` desabilitado | Usar `npm.cmd`, `codex.cmd`, `gemini.cmd` |
@@ -220,6 +267,8 @@ O servidor local antigo `elevenlabs-mcp` (via `uvx`) está **descontinuado** em 
 | ElevenLabs (uso da conta, lista de vozes, geração de áudio curta) | OK |
 | Guarda de credenciais e recusa de injeção no repasse de opções | OK (com dados falsos) |
 | Remoção da pasta temporária ao final | OK |
+| Manus: `--dry-run`, `--check`, validação de opções, repasse pelo `delegate.mjs` | OK |
+| Manus real via `delegate.mjs` (plano Free, `lite`, pergunta curta) | OK: resposta em menos de 1 minuto, 1 crédito; `--credits` e `--task <id>` também OK |
 
 ## 8. Limitações conhecidas
 

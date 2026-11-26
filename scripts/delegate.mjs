@@ -5,6 +5,7 @@
 //   gemini      -> Google via Gemini CLI, em modo de planejamento (somente leitura)
 //   perplexity  -> pergunta com busca na web e fontes (scripts/perplexity-ask.mjs)
 //   mistral     -> pergunta de texto à API da Mistral (scripts/mistral-ask.mjs)
+//   manus       -> tarefa para o agente autônomo da Manus, assíncrona (scripts/manus-ask.mjs)
 //
 // O texto da tarefa NUNCA vai na linha de comando de codex/gemini: vai pela entrada padrão (stdin),
 // o que evita problemas de aspas e de injeção de comandos.
@@ -28,7 +29,8 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const isWin = process.platform === "win32";
-const PROVEDORES = ["codex", "gemini", "perplexity", "mistral"];
+const PROVEDORES = ["codex", "gemini", "perplexity", "mistral", "manus"];
+const SCRIPTS = { perplexity: "perplexity-ask.mjs", mistral: "mistral-ask.mjs", manus: "manus-ask.mjs" };
 const GEMINI_MODELO_PADRAO = "gemini-3.5-flash-lite";
 const MODELO_VALIDO = /^[\w./:-]+$/; // evita caracteres especiais que o shell interpretaria
 
@@ -99,9 +101,9 @@ for (let i = 0; i < argv.length; i++) {
 }
 if (model && !MODELO_VALIDO.test(model)) fail("Nome de modelo com caracteres não permitidos.");
 
-// Para perplexity/mistral, a pergunta pode vir no fim dos argumentos repassados; senão, das palavras.
+// Para perplexity/mistral/manus, a pergunta pode vir no fim dos argumentos repassados; senão, das palavras.
 const prompt = (words.join(" ").trim() || (provedor === "codex" || provedor === "gemini" ? readStdin() : "")).trim();
-const temPromptNosExtras = (provedor === "perplexity" || provedor === "mistral") && extra.length > 0;
+const temPromptNosExtras = provedor in SCRIPTS && extra.length > 0;
 if (!prompt && !temPromptNosExtras) fail(`Faltou a tarefa.\n\n${usage()}`);
 
 const alvo = `${prompt}\n${extra.join(" ")}`;
@@ -149,13 +151,13 @@ if (provedor === "codex") {
   input = prompt;
   shell = isWin;
 } else {
-  const script = join(HERE, provedor === "perplexity" ? "perplexity-ask.mjs" : "mistral-ask.mjs");
+  const script = join(HERE, SCRIPTS[provedor]);
   cmd = process.execPath;
-  args = [script, ...(model ? ["--model", model] : []), ...extra, ...(prompt ? [prompt] : [])];
+  args = [script, ...(model ? [provedor === "manus" ? "--profile" : "--model", model] : []), ...extra, ...(prompt ? [prompt] : [])];
 }
 
 if (dryRun) {
-  const mostra = provedor === "perplexity" || provedor === "mistral" ? args.map((a) => (a === prompt ? "<tarefa>" : a)) : args;
+  const mostra = provedor in SCRIPTS ? args.map((a) => (a === prompt ? "<tarefa>" : a)) : args;
   console.log(JSON.stringify({
     provedor,
     comando: usaCli ? cmd : "node",
@@ -182,7 +184,7 @@ const opcoes = {
   input,
   stdio: [input !== undefined ? "pipe" : "inherit", "inherit", "inherit"],
   encoding: "utf8",
-  timeout: 15 * 60_000,
+  timeout: 20 * 60_000, // a Manus espera até 10 min por padrão (--timeout); folga para o resto
 };
 const r = shell
   ? spawnSync([cmd, ...args.map(quoteArg)].join(" "), { ...opcoes, shell: true })

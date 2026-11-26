@@ -72,7 +72,7 @@ if (!gemV.ok) {
   );
 }
 
-// --- Chaves de API usadas pelos scripts (Perplexity, Mistral) ---
+// --- Chaves de API usadas pelos scripts (Perplexity, Mistral, Manus) ---
 function chaveScript(nome, varKey, varFile, url) {
   if (process.env[varKey]) return add(nome, "disponível", `variável ${varKey}`);
   const f = process.env[varFile];
@@ -85,6 +85,18 @@ function chaveScript(nome, varKey, varFile, url) {
 }
 chaveScript("Perplexity chave", "PERPLEXITY_API_KEY", "PERPLEXITY_API_KEY_FILE", "console.perplexity.ai");
 chaveScript("Mistral chave", "MISTRAL_API_KEY", "MISTRAL_API_KEY_FILE", "console.mistral.ai");
+chaveScript("Manus chave", "MANUS_API_KEY", "MANUS_API_KEY_FILE", "manus.im > Settings > Developers");
+
+// --- Lovable: conector MCP oficial (OAuth, sem chave). Só procura o endereço na configuração do Claude Code.
+let lovable = false;
+try {
+  lovable = readFileSync(join(homedir(), ".claude.json"), "utf8").includes("mcp.lovable.dev");
+} catch { /* sem configuração */ }
+add(
+  "Lovable (MCP)",
+  lovable ? "configurado" : "não configurado",
+  lovable ? "login por OAuth no primeiro uso" : 'Opcional: claude mcp add --transport http lovable "https://mcp.lovable.dev"',
+);
 
 if (asJson) {
   console.log(JSON.stringify(rows, null, 2));

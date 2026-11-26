@@ -4,7 +4,7 @@
 
 ## Sobre este projeto
 
-Eu uso várias IAs no dia a dia: Claude, ChatGPT/Codex, Gemini, Perplexity, Mistral, ElevenLabs, HeyGen.
+Eu uso várias IAs no dia a dia: Claude, ChatGPT/Codex, Gemini, Perplexity, Mistral, Manus, Lovable, ElevenLabs, HeyGen.
 Cada uma é melhor em alguma coisa, mas alternar entre aplicativos e abas é cansativo e, no fim, as respostas
 ficam espalhadas. Queria **uma console principal**: o Claude Code. Dele eu converso, decido e executo, e quando
 outra IA pode ajudar (uma segunda opinião, uma pesquisa com fontes, uma revisão cruzada), ele **delega** a tarefa
@@ -24,6 +24,8 @@ são muito bem-vindas (veja o [CONTRIBUTING.md](CONTRIBUTING.md)).
 | Google Gemini | Gemini CLI (chave de API) | Respostas rápidas e baratas |
 | Perplexity | API (Agent API) | Pesquisa na web com **fontes citadas** |
 | Mistral | API de chat | Tarefas de texto |
+| Manus | API v2 (agente autônomo) | Pesquisas longas, relatórios e tarefas de várias etapas |
+| Lovable | Conector MCP | Criar e alterar apps web (documentado no guia, fora dos scripts) |
 | ElevenLabs, HeyGen | Conectores MCP | Voz e vídeo (documentados no guia, fora dos scripts) |
 
 Também inclui um **diagnóstico** (`doctor.mjs`) que diz o que falta configurar, e um guia com os problemas
