@@ -5,9 +5,10 @@
 //   gemini      -> Google via Gemini CLI, em modo de planejamento (somente leitura)
 //   perplexity  -> pergunta com busca na web e fontes (scripts/perplexity-ask.mjs)
 //   mistral     -> pergunta de texto à API da Mistral (scripts/mistral-ask.mjs)
+//   freellm     -> pergunta ao roteador local FreeLLMAPI, cotas grátis de vários provedores (scripts/freellm-ask.mjs)
 //   manus       -> tarefa para o agente autônomo da Manus, assíncrona (scripts/manus-ask.mjs)
 //   todos       -> a MESMA pergunta a vários provedores em paralelo, para comparar as respostas
-//                  (padrão: codex, gemini, perplexity, mistral; a Manus só entra se for pedida)
+//                  (padrão: codex, gemini, perplexity, mistral; a Manus e o FreeLLMAPI só entram se forem pedidos)
 //
 // O texto da tarefa NUNCA vai na linha de comando de codex/gemini: vai pela entrada padrão (stdin),
 // o que evita problemas de aspas e de injeção de comandos.
@@ -33,9 +34,9 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const isWin = process.platform === "win32";
-const PROVEDORES = ["codex", "gemini", "perplexity", "mistral", "manus"];
+const PROVEDORES = ["codex", "gemini", "perplexity", "mistral", "freellm", "manus"];
 const TODOS_PADRAO = ["codex", "gemini", "perplexity", "mistral"];
-const SCRIPTS = { perplexity: "perplexity-ask.mjs", mistral: "mistral-ask.mjs", manus: "manus-ask.mjs" };
+const SCRIPTS = { perplexity: "perplexity-ask.mjs", mistral: "mistral-ask.mjs", freellm: "freellm-ask.mjs", manus: "manus-ask.mjs" };
 const GEMINI_MODELO_PADRAO = "gemini-3.5-flash-lite";
 const MODELO_VALIDO = /^[\w./:-]+$/; // evita caracteres especiais que o shell interpretaria
 
@@ -55,7 +56,7 @@ function usage() {
     "     node delegate.mjs todos [--provedores codex,gemini,...] [--timeout-each <seg>] [--json] [--dry-run] \"pergunta\"",
     "",
     `Modo todos: envia a mesma pergunta a vários provedores em paralelo (padrão: ${TODOS_PADRAO.join(", ")}).`,
-    "Cada um tem seu tempo limite; uma falha não trava os outros. A Manus só entra se for listada.",
+    "Cada um tem seu tempo limite; uma falha não trava os outros. A Manus e o FreeLLMAPI só entram se forem listados.",
     "",
     "Padrões seguros: Codex em somente leitura; Gemini em modo plan; prompts com cara de",
     "credencial são recusados. Texto de tarefa vai por stdin, não pela linha de comando.",
@@ -123,7 +124,7 @@ for (let i = 0; i < argv.length; i++) {
 }
 if (model && !MODELO_VALIDO.test(model)) fail("Nome de modelo com caracteres não permitidos.");
 
-// Para perplexity/mistral/manus, a pergunta pode vir no fim dos argumentos repassados; senão, das palavras.
+// Para perplexity/mistral/freellm/manus, a pergunta pode vir no fim dos argumentos repassados; senão, das palavras.
 const prompt = (words.join(" ").trim() || (provedor === "codex" || provedor === "gemini" || provedor === "todos" ? readStdin() : "")).trim();
 const temPromptNosExtras = provedor in SCRIPTS && extra.length > 0;
 if (!prompt && !temPromptNosExtras) fail(`Faltou a tarefa.\n\n${usage()}`);
