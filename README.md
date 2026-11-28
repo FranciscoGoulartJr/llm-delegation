@@ -4,7 +4,7 @@
 
 ## Sobre este projeto
 
-Eu uso várias IAs no dia a dia: Claude, ChatGPT/Codex, Gemini, Perplexity, Mistral, Manus, Lovable, ElevenLabs, HeyGen.
+Eu uso várias IAs no dia a dia: Claude, ChatGPT/Codex, Gemini, Perplexity, Mistral, FreeLLMAPI, Manus, Lovable, ElevenLabs, HeyGen.
 Cada uma é melhor em alguma coisa, mas alternar entre aplicativos e abas é cansativo e, no fim, as respostas
 ficam espalhadas. Queria **uma console principal**: o Claude Code. Dele eu converso, decido e executo, e quando
 outra IA pode ajudar (uma segunda opinião, uma pesquisa com fontes, uma revisão cruzada), ele **delega** a tarefa
@@ -24,6 +24,7 @@ são muito bem-vindas (veja o [CONTRIBUTING.md](CONTRIBUTING.md)).
 | Google Gemini | Gemini CLI + chave de API | Respostas rápidas e baratas | Gratuito, com cota baixa | Testado |
 | Perplexity | API (Agent API) | Pesquisa na web com **fontes citadas** | Por uso | Testado |
 | Mistral | API de chat | Tarefas de texto | Plano com acesso à API | Testado |
+| FreeLLMAPI | Roteador local compatível com OpenAI | Tarefas simples sem custo | Grátis (cotas gratuitas de vários provedores) | Testado (app de desktop, modelo `auto`) |
 | Manus | API v2 (agente autônomo) | Pesquisas longas, relatórios, tarefas de várias etapas | Créditos (Free: 300/dia no teste) | Testado (1 crédito numa pergunta curta) |
 | Lovable | Conector MCP oficial | Criar e alterar apps web | Créditos do Lovable | Conector instalado; login no primeiro uso |
 | ElevenLabs, HeyGen | Conectores MCP | Voz e vídeo | Créditos | Conectados, fora dos scripts |

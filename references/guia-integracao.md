@@ -27,6 +27,7 @@ em geral, viola os termos de uso. Os caminhos legítimos são:
 | Google Gemini | Gemini CLI | `node scripts/delegate.mjs gemini "tarefa"` | **Sim** (chave do AI Studio) | **Testado** (modelo `gemini-3.5-flash-lite`) |
 | Perplexity | Agent API | `node scripts/delegate.mjs perplexity "pergunta"` | Sim (cobrança por uso) | **Testado** |
 | Mistral | API de chat | `node scripts/delegate.mjs mistral "tarefa"` | Sim, e **plano com acesso à API** | **Testado** (com plano Pro) |
+| FreeLLMAPI | Roteador local (API compatível com OpenAI) | `node scripts/delegate.mjs freellm "tarefa"` | Sim (chave **unificada** do app) | **Testado** (app da Microsoft Store, `auto` → Gemini Flash Lite) |
 | Manus | API v2 (agente autônomo, assíncrono) | `node scripts/delegate.mjs manus "tarefa"` | Sim (créditos por tarefa) | **Testado** (plano Free, perfil `lite`) |
 | Lovable | Conector MCP oficial | ferramenta MCP (`create_project`, `send_message`...) | Não (OAuth) | Conector **instalado**; uso real ainda não testado |
 | ElevenLabs | Conector MCP remoto | ferramenta MCP | Não (OAuth) | **Testado** (leitura e geração de áudio) |
@@ -164,6 +165,32 @@ node scripts/mistral-ask.mjs --model mistral-small-latest --system "Responda em 
 Códigos de saída dos dois: `0` ok, `1` erro, `2` uso incorreto ou chave ausente, `3` limite (429, com
 `Retry-After`). Ambos aceitam `--check` (só confere se há chave disponível) e `--dry-run`.
 
+### 4.5.1 FreeLLMAPI (roteador local de cotas grátis)
+
+O [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) (MIT) roda **no seu computador** e junta as cotas
+gratuitas de vários provedores (Groq, Gemini, Mistral, OpenRouter, Cerebras e outros) atrás de uma única API
+compatível com OpenAI. Quando um provedor atinge o limite, ele passa ao próximo.
+
+1. **Instalar.** No Windows, prefira o app assinado da Microsoft Store (atualiza sozinho):
+   `winget install --id 9PBN6G8K2B7F --source msstore`. Há também `.exe`/`.zip` nos Releases (sem
+   assinatura) e Docker. O plano premium (catálogo ao vivo) **não** é necessário.
+2. **Configurar.** Abra o app (fica na bandeja; o painel abre em **Open Dashboard**, `http://127.0.0.1:31415`
+   no app de desktop ou `http://localhost:3001` no Docker), cadastre na
+   página **Keys** as chaves grátis dos provedores que quiser e ajuste a **Fallback Chain**. As chaves ficam
+   criptografadas no banco local do app. Cadastre-as você mesmo no painel, não pelo chat.
+3. **Chave unificada.** Copie a chave unificada (cabeçalho da página Keys) para um arquivo fora do repositório
+   e aponte com `FREELLMAPI_API_KEY_FILE` ou `--key-file`. No Windows:
+   `setx FREELLMAPI_API_KEY_FILE "C:\caminho\freellmapi.key"` e reabra o app.
+4. **Usar.** `node scripts/freellm-ask.mjs "pergunta"` ou `node scripts/delegate.mjs freellm "pergunta"`.
+   Modelo padrão `auto` (segue a sua cadeia); também `auto:fast`, `auto:smart`, `auto:reliable`, `fusion`
+   (vários modelos e um juiz) ou um id específico. O script usa por padrão o endereço do app de desktop (`http://127.0.0.1:31415/v1`); no Docker, defina
+   `FREELLMAPI_URL=http://localhost:3001/v1` ou use `--base-url`.
+
+**Limites honestos:** sem modelos de ponta, latência variável e sem garantia; a qualidade cai no fim do dia,
+quando as cotas acabam (renovam à meia-noite UTC). A pergunta **vai a provedores gratuitos de terceiros**,
+alguns dos quais podem usar os dados: não envie nada sensível. Erros: falha de rede = app fechado; 401 =
+chave unificada errada; 429 = cotas esgotadas.
+
 ### 4.6 ElevenLabs por conector MCP
 
 O catálogo de conectores traz um ElevenLabs focado em **agentes de voz**. Para **texto para fala, voz,
@@ -244,7 +271,7 @@ node scripts/delegate.mjs todos --dry-run "pergunta"     # mostra quem seria con
 
 - A mesma pergunta vai **em paralelo** a cada provedor, cada um com os seus padrões seguros (Codex em somente
   leitura, Gemini em modo plan, pasta temporária vazia). A guarda de credenciais roda **antes** de qualquer envio.
-- Padrão: Codex, Gemini, Perplexity e Mistral. A Manus entra só se listada em `--provedores` (tempo padrão
+- Padrão: Codex, Gemini, Perplexity e Mistral. A Manus e o FreeLLMAPI entram só se listados em `--provedores` (tempo padrão
   de 660 s para ela, 180 s para os demais).
 - Um provedor que falha ou estoura o tempo **não trava** os outros; a saída mostra o motivo de cada falha.
   No tempo esgotado, o processo do provedor é encerrado inteiro (no Windows, com `taskkill /T`).

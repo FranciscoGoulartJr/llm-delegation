@@ -72,7 +72,7 @@ if (!gemV.ok) {
   );
 }
 
-// --- Chaves de API usadas pelos scripts (Perplexity, Mistral, Manus) ---
+// --- Chaves de API usadas pelos scripts (Perplexity, Mistral, FreeLLMAPI, Manus) ---
 function chaveScript(nome, varKey, varFile, url) {
   if (process.env[varKey]) return add(nome, "disponível", `variável ${varKey}`);
   const f = process.env[varFile];
@@ -85,6 +85,7 @@ function chaveScript(nome, varKey, varFile, url) {
 }
 chaveScript("Perplexity chave", "PERPLEXITY_API_KEY", "PERPLEXITY_API_KEY_FILE", "console.perplexity.ai");
 chaveScript("Mistral chave", "MISTRAL_API_KEY", "MISTRAL_API_KEY_FILE", "console.mistral.ai");
+chaveScript("FreeLLMAPI chave", "FREELLMAPI_API_KEY", "FREELLMAPI_API_KEY_FILE", "painel do app FreeLLMAPI > Keys (chave unificada)");
 chaveScript("Manus chave", "MANUS_API_KEY", "MANUS_API_KEY_FILE", "manus.im > Settings > Developers");
 
 // --- Lovable: conector MCP oficial (OAuth, sem chave). Só procura o endereço na configuração do Claude Code.
